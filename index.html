@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wet-on-wet watercolor brush</title>
+<meta name="claude:search" content="A wet sheet of watercolor paper to paint on in the browser, with sliders for paper wetness, bloom, fibers, granulation and brush, named presets, an editable palette and a button that copies the settings as code. White paper filling the page with a control panel beside it. A WebGL watercolor simulation, shader playground or ink brush demo.">
+<meta name="description" content="An open-source watercolor brush for the web. Paint on wet paper, tune how it behaves, and copy the settings into your own page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&family=Spectral:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: light; --ink: #2a2626; --body: #5b5450; --rule: #e9e3dd; --accent: #d63a17; --panel: 360px }
+  * { box-sizing: border-box; min-width: 0 }
+  html, body { height: 100% }
+  body { margin: 0; background: #fff; color: var(--ink); font: 15px/1.5 "Public Sans", system-ui, sans-serif }
+  h1, h2 { font-family: Spectral, "Iowan Old Style", Palatino, Georgia, serif; font-weight: 500; margin: 0 }
+  h1 { font-size: 34px; line-height: 1.05; letter-spacing: -.01em }
+  h2 { font-size: 20px; line-height: 1.2 }
+  a { color: var(--accent) }
+
+  #stage { position: fixed; inset: 0 var(--panel) 0 0; overflow: hidden; cursor: crosshair }
+  #sheet { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
+  #hint { position: absolute; left: 24px; bottom: 20px; margin: 0; max-width: 36ch; color: var(--body); pointer-events: none; transition: opacity .8s }
+  #hint.gone { opacity: 0 }
+
+  #panel { position: fixed; inset: 0 0 0 auto; width: var(--panel); overflow-y: auto; border-left: 1px solid var(--rule); background: #fff }
+  #panel > * { padding: 22px 24px; border-bottom: 1px solid var(--rule) }
+  #panel > :last-child { border: 0 }
+  header p { margin: 10px 0 0; color: var(--body) }
+  #actions { position: sticky; top: 0; z-index: 1; display: flex; gap: 8px; background: #fff; padding-block: 12px }
+  #actions button { flex: 1 0 auto }
+
+  button { font: 500 15px/1.2 "Public Sans", system-ui, sans-serif; color: var(--ink); min-height: 44px; padding: 8px 14px; border: 1px solid #cfc6bf; border-radius: 8px; background: #fff; cursor: pointer }
+  button:hover { border-color: var(--ink) }
+  button.main { background: var(--ink); border-color: var(--ink); color: #fff }
+  button.main:hover { background: #000 }
+  :focus-visible { outline: 2px solid #4b2fe0; outline-offset: 2px }
+
+  #presets { display: grid; gap: 2px; margin: 10px -12px 0 }
+  #presets button { display: grid; text-align: left; border-color: transparent; padding: 9px 12px; gap: 2px }
+  #presets button:hover { background: #f8f5f2 }
+  #presets button[aria-pressed=true] { background: #f4f1ee; border-color: #cfc6bf }
+  #presets span { font-weight: 400; font-size: 14px; color: var(--body) }
+
+  #palette { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px }
+  input[type=color] { appearance: none; width: 38px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0 }
+  input[type=color]::-webkit-color-swatch { border: 1px solid #0002; border-radius: 8px }
+  input[type=color]::-moz-color-swatch { border: 1px solid #0002; border-radius: 8px }
+
+  details { padding: 0 !important }
+  summary { padding: 16px 24px; cursor: pointer; list-style-position: outside; display: flex; justify-content: space-between; align-items: center }
+  summary::-webkit-details-marker { display: none }
+  summary::after { content: ""; width: 9px; height: 9px; border: solid var(--body); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-right: 4px }
+  details[open] summary::after { transform: rotate(-135deg) }
+  .row { display: grid; grid-template-columns: 1fr auto; padding: 0 24px 16px; column-gap: 12px }
+  .row label { font-weight: 500 }
+  .row output { color: var(--body); font-variant-numeric: tabular-nums }
+  .row input { grid-column: 1/-1; width: 100%; height: 30px; margin: 0; accent-color: var(--accent); cursor: pointer }
+  .row small { grid-column: 1/-1; font-size: 13.5px; line-height: 1.4; color: var(--body) }
+
+  pre { margin: 12px 0; padding: 14px; background: #f8f5f2; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Menlo, monospace }
+  footer p { margin: 0; color: var(--body); font-size: 14px }
+  #none { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center }
+  [hidden] { display: none !important }
+
+  @media (max-width: 760px) {
+    #stage { inset: 0 0 auto 0; height: 52% }
+    #panel { inset: 52% 0 0 0; width: auto; border: 0; border-top: 1px solid var(--rule) }
+    #hint { left: 16px; bottom: 12px }
+    h1 { font-size: 30px }
+    input { font-size: 16px }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+</head>
+<body>
+
+<main id="stage">
+  <canvas id="sheet" role="img" aria-label="A sheet of wet watercolor paper you can paint on"></canvas>
+  <p id="hint">The paper is wet. Move slowly for a wide, full stroke, quickly for a thin, dry one, and pause to let the color pool.</p>
+  <p id="none" hidden>This browser can't run the paint. It needs WebGL2, which current versions of Chrome, Safari, Firefox and Edge have.</p>
+</main>
+
+<aside id="panel" aria-label="Paint settings">
+  <header>
+    <h1>Wet-on-wet</h1>
+    <p>A watercolor brush for the web. Paint on the sheet, tune how it behaves, then copy the settings into your own page.</p>
+  </header>
+
+  <div id="actions">
+    <button id="again" class="main">Repeat stroke</button>
+    <button id="clear">New sheet</button>
+    <button id="save" hidden>Save</button>
+  </div>
+
+  <section>
+    <h2>Papers</h2>
+    <div id="presets"></div>
+  </section>
+
+  <section>
+    <h2>Pigments</h2>
+    <div id="palette"></div>
+  </section>
+
+  <div id="controls" style="display:contents"></div>
+
+  <section>
+    <h2>Use it on your page</h2>
+    <pre id="code"></pre>
+    <button id="copy" class="main">Copy settings</button>
+  </section>
+
+  <footer>
+    <p>Open source under the MIT license. <a href="https://github.com/smilkes/wet-on-wet">Code and notes on GitHub</a>. Made by <a href="https://smilkes.github.io">Sara Milkes Espinosa</a>.</p>
+  </footer>
+</aside>
+
+<script src="wet-on-wet.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+
+  const PAPERS = [
+    ['wet', 'Wet sheet', 'Color softens and keeps moving'],
+    ['damp', 'Damp paper', 'Edges feather along the fibers'],
+    ['dry', 'Dry paper', 'Color stays put and shows the bristles'],
+    ['bloom', 'Big bloom', 'Water pushes the pigment to the edges'],
+    ['sumi', 'Sumi ink', 'Black ink on warm, absorbent paper']
+  ];
+
+  // [setting, label, min, max, step, what it does]
+  const GROUPS = {
+    Paper: [
+      ['paperWet', 'Wetness', 0, .8, .01, 'At 0 the sheet is dry. Higher, and color travels much farther. Starts a new sheet.'],
+      ['evaporation', 'Soak-in', 0, .003, .00005, 'How soon fresh water sinks in and a bloom stops.'],
+      ['dryWick', 'Creep into dry paper', 0, .1, .005, 'How fast water moves past its own edge. You see it when wetness is low.'],
+      ['fibers', 'Fibers', 0, 1, .05, 'How much the paper’s fibers steer the paint.'],
+      ['grain', 'Granulation', 0, 1, .05, 'Pigment settling in the paper’s valleys.'],
+      ['grainSize', 'Tooth', .5, 4, .1, 'Smooth paper at the low end, rough at the high end.'],
+      ['wetStain', 'Wet stain', 0, .15, .01, 'The faint grey of freshly wet paper.']
+    ],
+    Flow: [
+      ['burst', 'Bloom', 0, 20, .5, 'How hard fresh water pushes the pigment outward.'],
+      ['reach', 'Reach', .2, 3, .05, 'How far the paint runs out from the brush.'],
+      ['waterSpread', 'Water spread', 0, .25, .01, 'How fast the water itself moves through wet paper.'],
+      ['fingers', 'Fingers', 0, 1, .05, 'At 0 paint spreads evenly. At 1 it branches.'],
+      ['fingerSize', 'Finger detail', .02, .25, .005, 'Higher gives smaller, more numerous fingers.'],
+      ['diffuse', 'Softening', 0, .06, .002, 'A slow, even blur wherever the paper is wet.'],
+      ['diffuseFresh', 'Softening in fresh water', 0, 1.5, .05, 'Extra blur right where new water lands.']
+    ],
+    Brush: [
+      ['brushSize', 'Size', .02, .15, .005, 'Brush width, as a share of the sheet’s height.'],
+      ['brushPigment', 'Pigment', 0, 6, .1, 'How much color the brush releases.'],
+      ['brushWater', 'Water', 0, 2, .05, 'A wetter brush makes bigger blooms.'],
+      ['speedThin', 'Response to speed', 0, 1, .05, 'How much the brush swells when slow and thins when fast.'],
+      ['edgePigment', 'Bristle edge', 0, 1, .05, 'At 0 color is even across the brush. At 1 it gathers at the edge of the bristles.']
+    ]
+  };
+
+  const canvas = $('sheet'), stage = $('stage');
+  const sheet = WetOnWet.create(canvas, { touch: true });
+
+  if (!sheet) {
+    canvas.hidden = $('hint').hidden = true; $('none').hidden = false; $('actions').hidden = true;
+  } else {
+    const defaults = WetOnWet.defaults;
+    const settings = Object.values(GROUPS).flat();
+
+    // ---- remember the last stroke, so the same gesture can test different settings
+    // a point is [x, y, ms], with x and y as fractions of the sheet
+    let stroke = Array.from({ length: 190 }, (_, i) => {
+      const u = i / 189, q = u + .05 * Math.sin(u * Math.PI * 6);
+      return [.1 + .8 * q + .07 * Math.sin(q * 12.5), .5 - .3 * Math.sin(q * 10.5) * (1 - .35 * q), i * 16];
+    });
+    let current = [], playing = 0;
+
+    stage.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch' && !e.isPrimary) return;
+      const r = canvas.getBoundingClientRect(), t = performance.now();
+      if (playing) { cancelAnimationFrame(playing); playing = 0; sheet.lift(); }
+      if (current.length && t - current.at(-1)[2] > 600) current = [];
+      current.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, t]);
+      while (t - current[0][2] > 6000) current.shift();
+      if (current.length > 25) { stroke = current; hideHint(); }
+    });
+    stage.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') current = []; });
+
+    const hideHint = () => $('hint').classList.add('gone');
+    function repeat() {
+      hideHint();
+      cancelAnimationFrame(playing); sheet.lift();
+      const path = stroke.slice(), begun = performance.now(); let i = 0;
+      current = [];
+      const play = () => {
+        const t = performance.now() - begun;
+        while (i < path.length && path[i][2] - path[0][2] <= t) { sheet.brush(path[i][0] * canvas.clientWidth, path[i][1] * canvas.clientHeight); i++; }
+        playing = i < path.length ? requestAnimationFrame(play) : 0;
+        if (!playing) sheet.lift();
+      };
+      playing = requestAnimationFrame(play);
+    }
+    const freshSheet = () => { cancelAnimationFrame(playing); playing = 0; sheet.clear(); };
+
+    // ---- controls
+    $('presets').innerHTML = PAPERS.map(([id, name, about]) => `<button data-id="${id}" aria-pressed="false">${name}<span>${about}</span></button>`).join('');
+    $('controls').innerHTML = Object.entries(GROUPS).map(([name, rows], i) => `<details${i ? '' : ' open'}><summary><h2>${name}</h2></summary>${rows.map(([k, label, min, max, step, help]) =>
+      `<div class="row"><label for="${k}">${label}</label><output for="${k}"></output><input type="range" id="${k}" min="${min}" max="${max}" step="${step}" aria-describedby="${k}-help"><small id="${k}-help">${help}</small></div>`).join('')}</details>`).join('');
+
+    function changed() { // only what differs from the defaults
+      const now = sheet.get(), diff = {};
+      for (const k of [...settings.map(s => s[0]), 'paper', 'palette'])
+        if (JSON.stringify(now[k]) !== JSON.stringify(defaults[k])) diff[k] = now[k];
+      return diff;
+    }
+    function show() {
+      const now = sheet.get(), diff = JSON.stringify(changed());
+      for (const [k, , , , step] of settings) {
+        $(k).value = now[k];
+        $(k).previousElementSibling.textContent = now[k].toFixed((String(step).split('.')[1] || '').length);
+      }
+      for (const b of $('presets').children) b.setAttribute('aria-pressed', sameAs(WetOnWet.presets[b.dataset.id], now));
+      const colors = $('palette').children;
+      if (colors.length !== now.palette.length)
+        $('palette').innerHTML = now.palette.map((c, i) => `<input type="color" id="pigment-${i}" aria-label="Pigment ${i + 1}">`).join('');
+      now.palette.forEach((c, i) => { $('palette').children[i].value = c; });
+      $('code').textContent = `<canvas data-wet-on-wet${diff === '{}' ? '' : `='${diff}'`}\n  style="display:block; width:100%; height:60vh"></canvas>\n<script src="https://cdn.jsdelivr.net/gh/smilkes/wet-on-wet@1/wet-on-wet.js"><\/script>`;
+    }
+    function sameAs(preset, now) {
+      const want = { ...defaults, ...preset };
+      return [...settings.map(s => s[0]), 'paper', 'palette'].every(k => JSON.stringify(want[k]) === JSON.stringify(now[k]));
+    }
+
+    $('controls').addEventListener('input', e => { sheet.set({ [e.target.id]: +e.target.value }); show(); });
+    $('controls').addEventListener('change', e => { if (e.target.id === 'paperWet') { freshSheet(); repeat(); } });
+    $('palette').addEventListener('input', () => { sheet.set({ palette: [...$('palette').children].map(i => i.value) }); show(); });
+    $('presets').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const { touch, target, ...look } = defaults;
+      sheet.set({ ...look, ...WetOnWet.presets[b.dataset.id] }); show(); freshSheet(); repeat();
+    });
+    $('again').addEventListener('click', repeat);
+    $('clear').addEventListener('click', freshSheet);
+
+    // saving needs a page of its own; embedded previews block downloads
+    $('save').hidden = window.top !== window;
+    $('save').addEventListener('click', () => {
+      const a = document.createElement('a'); a.href = sheet.toDataURL(); a.download = 'wet-on-wet.png'; a.click();
+    });
+
+    $('copy').addEventListener('click', async () => {
+      let done = 'Copied';
+      try { await navigator.clipboard.writeText($('code').textContent); }
+      catch { getSelection().selectAllChildren($('code')); done = 'Selected. Press Ctrl or Cmd + C'; }
+      $('copy').textContent = done; setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 2000);
+    });
+
+    show();
+  }
+}
+</script>
+</body>
+</html>
